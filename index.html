@@ -1,0 +1,2035 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Skip List — Simulação Interativa</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --codepanel-h: 240px;  /* controlado pelo resize handle */
+      --bg:          #0f1117;
+      --surface:     #1a1d27;
+      --surface2:    #22263a;
+      --border:      #2e3350;
+      --accent:      #5c7cfa;
+      --accent2:     #38d9a9;
+      --warn:        #ff6b6b;
+      --text:        #e2e8f0;
+      --muted:       #64748b;
+      --node-bg:     #1e2a45;
+      --node-bd:     #5c7cfa;
+      --sentinel:    #2d1b4e;
+      --sentinel-bd: #9c6fef;
+      --pointer:     #38d9a9;
+      --font-mono:   'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+      --font-ui:     'Inter', system-ui, sans-serif;
+    }
+
+    body {
+      font-family: var(--font-ui);
+      background: var(--bg);
+      color: var(--text);
+      height: 100vh;
+      display: grid;
+      grid-template-columns: 260px 1fr;
+      grid-template-rows: 48px 1fr var(--codepanel-h);
+      grid-template-areas:
+        "topbar   topbar"
+        "sidebar  canvas"
+        "sidebar  codepanel";
+      overflow: hidden;
+    }
+
+    /* Grid items precisam de z-index explícito para que position:fixed
+       do modal não seja coberto por eles em browsers Chromium */
+    header, aside, main, .codepanel { position: relative; z-index: 0; }
+
+    /* ── Top bar ──────────────────────────────────────────── */
+    header {
+      grid-area: topbar;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 20px;
+    }
+    header .logo { font-family: var(--font-mono); font-size: 15px; font-weight: 700; color: var(--accent); letter-spacing: .04em; }
+    header .logo span { color: var(--accent2); }
+    header .tag { font-size: 11px; background: var(--surface2); border: 1px solid var(--border); border-radius: 4px; padding: 2px 8px; color: var(--muted); font-family: var(--font-mono); }
+    header .badge { margin-left: auto; font-size: 11px; color: var(--muted); }
+
+    /* ── Sidebar ──────────────────────────────────────────── */
+    aside {
+      grid-area: sidebar;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+    }
+    .section { padding: 16px; border-bottom: 1px solid var(--border); }
+    .section-title { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--muted); margin-bottom: 12px; }
+    label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; font-weight: 500; }
+    .field { margin-bottom: 12px; }
+    input[type="number"], input[type="text"], select {
+      width: 100%; background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 6px; color: var(--text); font-family: var(--font-mono);
+      font-size: 13px; padding: 7px 10px; outline: none; transition: border-color .15s;
+    }
+    input[type="number"]:focus, select:focus { border-color: var(--accent); }
+    .row-inputs { display: grid; grid-template-columns: 1fr auto; gap: 6px; align-items: end; }
+    .btn-random {
+      background: var(--surface2); border: 1px solid var(--border); border-radius: 6px;
+      color: var(--accent2); font-family: var(--font-mono); font-size: 11px;
+      padding: 7px 9px; cursor: pointer; transition: background .15s, border-color .15s; white-space: nowrap;
+    }
+    .btn-random:hover { background: var(--surface); border-color: var(--accent2); }
+
+    .btn {
+      display: flex; align-items: center; justify-content: center; gap: 7px;
+      width: 100%; padding: 9px 14px; border-radius: 7px; font-size: 13px; font-weight: 600;
+      cursor: pointer; border: 1px solid transparent; transition: background .15s, border-color .15s;
+      font-family: var(--font-ui); margin-bottom: 7px;
+    }
+    .btn:last-child { margin-bottom: 0; }
+    .btn-primary  { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .btn-primary:hover { background: #4a6cf7; }
+    .btn-success  { background: transparent; color: var(--accent2); border-color: var(--accent2); }
+    .btn-success:hover { background: rgba(56,217,169,.08); }
+    .btn-warning  { background: transparent; color: #ffd43b; border-color: #ffd43b; }
+    .btn-warning:hover { background: rgba(255,212,59,.08); }
+    .btn-danger   { background: transparent; color: var(--warn); border-color: var(--warn); }
+    .btn-danger:hover { background: rgba(255,107,107,.08); }
+    .btn-neutral  { background: var(--surface2); color: var(--muted); border-color: var(--border); }
+    .btn-neutral:hover { border-color: var(--muted); color: var(--text); }
+    .icon { font-size: 14px; }
+
+    .slider-row { display: flex; align-items: center; gap: 8px; }
+    input[type="range"] { flex: 1; accent-color: var(--accent); cursor: pointer; }
+    .slider-val { font-family: var(--font-mono); font-size: 11px; color: var(--accent); width: 30px; text-align: right; }
+
+    .stats-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .stat-box { background: var(--surface2); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; }
+    .stat-label { font-size: 9px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 2px; }
+    .stat-value { font-family: var(--font-mono); font-size: 18px; font-weight: 700; color: var(--accent); }
+
+    /* ── Canvas ───────────────────────────────────────────── */
+    main {
+      grid-area: canvas;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .canvas-toolbar {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 16px; background: var(--surface);
+      border-bottom: 1px solid var(--border); flex-shrink: 0;
+    }
+    .toolbar-label { font-size: 11px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
+    .toolbar-sep { flex: 1; }
+    .toolbar-hint { font-size: 11px; color: var(--muted); font-family: var(--font-mono); }
+
+    .canvas-wrap {
+      flex: 1; overflow: auto; padding: 28px 28px 28px 20px;
+      display: flex; flex-direction: column; gap: 0;
+    }
+
+    /* ── Skip list grid ───────────────────────────────────── */
+    .skiplist-container {
+      display: flex;
+      flex-direction: column;   /* Lmax first in DOM → top; L0 last → bottom */
+      gap: 0;
+      min-width: max-content;
+    }
+
+    .level-row {
+      display: flex;
+      align-items: center;
+      height: 56px;
+    }
+
+    .level-label {
+      width: 44px; flex-shrink: 0;
+      font-family: var(--font-mono); font-size: 11px; color: var(--muted);
+      text-align: right; padding-right: 12px;
+    }
+
+    /* real node */
+    .node {
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      width: 60px; height: 44px; flex-shrink: 0;
+      border-radius: 7px;
+      font-family: var(--font-mono);
+      position: relative; z-index: 1;
+      transition: border-color .18s, box-shadow .18s, background .18s;
+    }
+    .node-key   { font-size: 13px; font-weight: 700; line-height: 1; }
+    .node-val   { font-size: 9px;  opacity: .55; font-weight: 400; margin-top: 2px; }
+    .node-data     { background: var(--node-bg); border: 2px solid var(--node-bd); color: var(--accent); }
+    .node-sentinel { background: var(--sentinel); border: 2px solid var(--sentinel-bd); color: #9c6fef; font-size: 12px; }
+
+    /* ghost: same width as node, just a wire through its center */
+    .node-ghost {
+      width: 60px; height: 44px; flex-shrink: 0;
+      position: relative;
+    }
+    .node-ghost::before {
+      content: '';
+      position: absolute;
+      left: 0; right: 0;
+      top: calc(50% - 1px);
+      height: 2px;
+      background: var(--pointer);
+      opacity: .22;
+    }
+
+    /* arrow connector — appears before a visible target */
+    .pointer-h {
+      height: 2px; flex: 1; min-width: 10px;
+      background: var(--pointer); opacity: .65;
+      position: relative; flex-shrink: 1;
+    }
+    .pointer-h::after {
+      content: '';
+      position: absolute; right: 0; top: 50%; transform: translateY(-50%);
+      border-left: 7px solid var(--pointer);
+      border-top: 4px solid transparent;
+      border-bottom: 4px solid transparent;
+    }
+
+    /* plain connector — passes through ghost slots (no arrowhead) */
+    .pointer-plain {
+      height: 2px; flex: 1; min-width: 10px;
+      background: var(--pointer); opacity: .22;
+      flex-shrink: 1;
+    }
+
+    /* empty state */
+    .empty-state {
+      display: flex; flex-direction: column;
+      align-items: center; justify-content: center;
+      flex: 1; gap: 10px;
+      color: var(--muted); pointer-events: none;
+      min-height: 180px;
+    }
+    .empty-icon { font-size: 48px; opacity: .25; }
+    .empty-text { font-size: 14px; opacity: .45; }
+    .empty-sub  { font-size: 12px; opacity: .3; font-family: var(--font-mono); }
+
+    /* ── Code panel ───────────────────────────────────────── */
+    .codepanel {
+      grid-area: codepanel; background: var(--surface);
+      /* border-top removido — o resize-handle cobre essa borda */
+      display: flex; flex-direction: column; overflow: hidden;
+    }
+    .codepanel-tabs {
+      display: flex; align-items: center;
+      background: var(--bg); border-bottom: 1px solid var(--border);
+      flex-shrink: 0; padding-left: 8px;
+    }
+    .tab {
+      padding: 8px 16px; font-size: 12px; cursor: pointer;
+      border-bottom: 2px solid transparent; color: var(--muted);
+      transition: color .15s, border-color .15s;
+      font-family: var(--font-mono); user-select: none;
+    }
+    .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+    .tab:hover:not(.active) { color: var(--text); }
+    .tab-spacer { flex: 1; }
+    .copy-btn {
+      background: transparent; border: none; color: var(--muted);
+      font-size: 11px; padding: 8px 14px; cursor: pointer;
+      font-family: var(--font-mono); transition: color .15s;
+    }
+    .copy-btn:hover { color: var(--accent2); }
+    .codepanel-body { flex: 1; overflow: auto; padding: 14px 20px; }
+    pre {
+      font-family: var(--font-mono); font-size: 12.5px;
+      line-height: 1.75; color: var(--text);
+      white-space: pre; tab-size: 4;
+    }
+    .kw { color: #c792ea; }
+    .ty { color: #82aaff; }
+    .cm { color: #546e7a; font-style: italic; }
+    .nm { color: #f78c6c; }
+    .fn { color: #c3e88d; }  /* verde-claro: diferencia funções de tipos */
+
+    /* ── Scrollbar ────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+
+    /* ── Status dot ───────────────────────────────────────── */
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+    .status-dot.idle   { background: var(--muted); }
+    .status-dot.ready  { background: var(--accent2); box-shadow: 0 0 6px var(--accent2); }
+    .status-dot.search { background: #ffd43b;        box-shadow: 0 0 6px #ffd43b; }
+    .status-dot.insert { background: var(--accent);  box-shadow: 0 0 6px var(--accent); }
+    .status-dot.remove { background: var(--warn);    box-shadow: 0 0 6px var(--warn); }
+
+    /* ── Highlights de nós ─────────────────────────────────── */
+    .node.hl-cursor  { border-color: #ffd43b !important; box-shadow: 0 0 0 3px rgba(255,212,59,.3); }
+    .node.hl-compare { border-color: #ff9f40 !important; box-shadow: 0 0 0 3px rgba(255,159,64,.3); }
+    .node.hl-update  { border-color: #9c6fef !important; box-shadow: 0 0 0 2px rgba(156,111,239,.25); }
+    .node.hl-insert  { border-color: var(--accent2) !important; background: #172d27 !important;
+                       box-shadow: 0 0 0 3px rgba(56,217,169,.35); }
+    .node.hl-found   { border-color: #ffd43b !important; background: #28250e !important;
+                       box-shadow: 0 0 0 3px rgba(255,212,59,.4); }
+    .node.hl-remove  { border-color: var(--warn) !important; background: #2d1212 !important;
+                       box-shadow: 0 0 0 3px rgba(255,107,107,.4); }
+    .level-row.hl-active { background: rgba(92,124,250,.06); border-radius: 5px; }
+
+    /* ── Modo de inserção ──────────────────────────────────── */
+    .seg-ctrl { display: flex; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; margin-top: 2px; }
+    .seg-btn  {
+      flex: 1; padding: 6px 0; font-size: 11px; font-weight: 600;
+      background: transparent; border: none; color: var(--muted);
+      cursor: pointer; font-family: var(--font-ui); transition: background .15s, color .15s;
+    }
+    .seg-btn.active             { background: var(--accent); color: #fff; }
+    .seg-btn:not(.active):hover { background: var(--surface2); color: var(--text); }
+
+    /* ── Controles de passo (toolbar) ──────────────────────── */
+    .step-controls { display: none; align-items: center; gap: 6px; }
+    .step-controls.visible { display: flex; }
+    .step-counter { font-family: var(--font-mono); font-size: 11px; color: var(--muted); min-width: 44px; }
+    .ctrl-btn {
+      padding: 4px 10px; border-radius: 5px; font-size: 11px; font-weight: 600;
+      cursor: pointer; border: 1px solid var(--border); background: var(--surface2);
+      color: var(--text); font-family: var(--font-mono); transition: background .12s; line-height: 1.4;
+    }
+    .ctrl-btn:disabled { opacity: .35; cursor: default; }
+    .ctrl-btn:not(:disabled):hover { background: var(--surface); border-color: var(--muted); }
+    .ctrl-btn.ctrl-next { border-color: var(--accent2); color: var(--accent2); }
+    .ctrl-btn.ctrl-next:not(:disabled):hover { background: rgba(56,217,169,.1); }
+
+    /* ── Linha destacada no painel de código ───────────────── */
+    .hl-line {
+      display: inline-block; width: 100%;
+      background: rgba(255,212,59,.11); border-left: 2px solid #ffd43b;
+      padding-left: 6px; margin-left: -6px;
+    }
+
+    /* ── Resize handle ────────────────────────────────────── */
+    .resize-handle {
+      height: 4px; flex-shrink: 0; cursor: ns-resize;
+      background: var(--border);
+      transition: background .15s;
+    }
+    .resize-handle:hover, .resize-handle.dragging { background: var(--accent); }
+
+    /* ── Info tab ─────────────────────────────────────────── */
+    .tab.info-tab { color: var(--accent2); }
+    .tab.info-tab.active { color: var(--accent2); border-bottom-color: var(--accent2); }
+
+    #infoDisplay {
+      font-family: var(--font-ui); font-size: 13px; line-height: 1.75;
+      color: var(--text); padding: 4px 0; overflow-y: auto;
+    }
+    .info-title {
+      font-size: 17px; font-weight: 700; color: var(--accent);
+      margin-bottom: 18px; display: block;
+    }
+    .info-title .info-sub { font-size: 13px; font-weight: 400; color: var(--muted); }
+    .info-section { margin-bottom: 18px; }
+    .info-section h3 {
+      font-size: 11px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: .1em; color: var(--muted); margin-bottom: 7px;
+    }
+    .info-section p { margin-bottom: 8px; color: var(--text); }
+    .info-section ol, .info-section ul {
+      margin: 4px 0 8px 20px; color: var(--text);
+    }
+    .info-section li { margin-bottom: 4px; }
+    .info-section code {
+      font-family: var(--font-mono); font-size: 11.5px;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 3px; padding: 1px 5px; color: var(--accent2);
+    }
+    /* tabela-diagrama da lista com saltos (substitui o pre ASCII) */
+    .skip-diagram {
+      width: 100%; border-collapse: separate; border-spacing: 0 2px;
+      table-layout: fixed; margin: 8px 0;
+    }
+    .skip-diagram .sdl {
+      font-family: var(--font-mono); font-size: 10px; color: var(--muted);
+      width: 26px; padding-right: 6px; text-align: right;
+      white-space: nowrap; vertical-align: middle;
+    }
+    .skip-diagram .sdn {
+      font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+      text-align: center; vertical-align: middle; border-radius: 4px;
+      width: 30px; height: 26px; padding: 0;
+    }
+    .skip-diagram .sds { border: 1px solid var(--sentinel-bd); color: #9c6fef; background: var(--sentinel); }
+    .skip-diagram .sdd { border: 1px solid var(--node-bd);     color: var(--accent); background: var(--node-bg); }
+    /* fio horizontal: linha de 2px no centro vertical da célula */
+    .skip-diagram .sdw {
+      height: 26px; vertical-align: middle; padding: 0;
+      background: linear-gradient(
+        transparent calc(50% - 1px),
+        rgba(56,217,169,.55) calc(50% - 1px),
+        rgba(56,217,169,.55) calc(50% + 1px),
+        transparent calc(50% + 1px)
+      );
+    }
+    /* L1: fio mais fraco (todos os nós já aparecem como caixas) */
+    .skip-diagram tr:last-child .sdw {
+      background: linear-gradient(
+        transparent calc(50% - 1px),
+        rgba(56,217,169,.28) calc(50% - 1px),
+        rgba(56,217,169,.28) calc(50% + 1px),
+        transparent calc(50% + 1px)
+      );
+    }
+    .info-table {
+      width: 100%; border-collapse: collapse; margin: 8px 0;
+      font-family: var(--font-mono); font-size: 12px;
+    }
+    .info-table th {
+      background: var(--surface2); color: var(--muted); font-weight: 700;
+      text-align: left; padding: 5px 10px; border: 1px solid var(--border);
+      font-size: 10px; text-transform: uppercase; letter-spacing: .06em;
+    }
+    .info-table td {
+      padding: 5px 10px; border: 1px solid var(--border); color: var(--text);
+    }
+    .info-table td:not(:first-child) { color: var(--accent); }
+    .info-note { font-size: 11px; color: var(--muted); font-style: italic; }
+    .info-check { color: var(--accent2); font-weight: 700; margin-right: 4px; }
+    .info-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+
+    /* ── Modal de código expandido ────────────────────────── */
+    .modal-overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,.88);
+      display: flex; align-items: center; justify-content: center;
+      z-index: 9999; padding: 24px;
+      animation: fadeIn .15s ease;
+    }
+    @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    .modal-box {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: 10px; display: flex; flex-direction: column;
+      width: 100%; max-width: 860px; max-height: 90vh;
+      box-shadow: 0 24px 60px rgba(0,0,0,.5);
+      animation: slideUp .18s ease;
+    }
+    @keyframes slideUp { from { transform: translateY(16px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+    .modal-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 12px 18px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+    }
+    .modal-title { font-family: var(--font-mono); font-size: 13px; color: var(--accent); font-weight: 700; }
+    .modal-close {
+      background: transparent; border: 1px solid var(--border); border-radius: 5px;
+      color: var(--muted); font-size: 11px; padding: 4px 10px;
+      cursor: pointer; font-family: var(--font-mono); transition: color .12s, border-color .12s;
+    }
+    .modal-close:hover { color: var(--warn); border-color: var(--warn); }
+    .modal-body { flex: 1; overflow: auto; padding: 16px 22px; }
+    .modal-body pre {
+      font-family: var(--font-mono); font-size: 13px; line-height: 1.8;
+      color: var(--text); white-space: pre; tab-size: 4;
+    }
+    .modal-body #infoModal {
+      font-family: var(--font-ui); font-size: 14px; line-height: 1.8; color: var(--text);
+    }
+    .modal-footer {
+      display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+      padding: 10px 18px; border-top: 1px solid var(--border); flex-shrink: 0;
+    }
+    .modal-copy-btn {
+      background: var(--surface2); border: 1px solid var(--border); border-radius: 5px;
+      color: var(--muted); font-size: 11px; padding: 5px 12px;
+      cursor: pointer; font-family: var(--font-mono); transition: color .12s, border-color .12s;
+    }
+    .modal-copy-btn:hover { color: var(--accent2); border-color: var(--accent2); }
+  </style>
+</head>
+<body>
+
+<!-- ════════════════════════════════ TOP BAR -->
+<header>
+  <div class="logo">Skip<span>List</span>.c</div>
+  <div class="tag">Simulação Interativa</div>
+  <div class="badge">Estruturas de Dados &mdash; Visualizador</div>
+</header>
+
+<!-- ════════════════════════════════ SIDEBAR -->
+<aside>
+
+  <div class="section">
+    <div class="section-title">Configuração</div>
+
+    <div class="field">
+      <label for="maxLevel">Nível máximo (MAX_LEVEL)</label>
+      <input type="number" id="maxLevel" value="4" min="1" max="8" />
+    </div>
+
+    <div class="field">
+      <label for="nodeCount">Quantidade de nós iniciais</label>
+      <input type="number" id="nodeCount" value="8" min="0" max="20" />
+    </div>
+
+    <div class="field">
+      <label for="probability">Probabilidade de promoção</label>
+      <select id="probability">
+        <option value="0.5"  selected>0.5 — padrão</option>
+        <option value="0.25">0.25 — compacto</option>
+        <option value="0.33">0.33 — balanceado</option>
+        <option value="0.75">0.75 — denso</option>
+      </select>
+    </div>
+
+    <button class="btn btn-primary" id="btnGerar">
+      <span class="icon">⚙</span> Gerar Lista
+    </button>
+    <button class="btn btn-neutral" id="btnLimpar">
+      <span class="icon">✕</span> Limpar
+    </button>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Operações</div>
+
+    <div class="field">
+      <label for="keyInput">Chave</label>
+      <div class="row-inputs">
+        <input type="number" id="keyInput" placeholder="ex: 42" />
+        <button class="btn-random" id="btnRandom" title="Gerar chave aleatória">⚄ rand</button>
+      </div>
+    </div>
+
+    <button class="btn btn-success" id="btnInserir">
+      <span class="icon">＋</span> Inserir
+    </button>
+    <button class="btn btn-warning" id="btnBuscar">
+      <span class="icon">⌕</span> Buscar
+    </button>
+    <button class="btn btn-danger" id="btnRemover">
+      <span class="icon">−</span> Remover
+    </button>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Animação</div>
+    <div class="field">
+      <label>Modo de operação</label>
+      <div class="seg-ctrl">
+        <button class="seg-btn active" id="modeDirect">Direto</button>
+        <button class="seg-btn"        id="modeStep">Passo a passo</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Velocidade</label>
+      <div class="slider-row">
+        <input type="range" id="speed" min="100" max="1500" value="600" step="100" />
+        <span class="slider-val" id="speedVal">600ms</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="section">
+    <div class="section-title">Estatísticas</div>
+    <div class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-label">Nós</div>
+        <div class="stat-value" id="statNodes">0</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Nível atual</div>
+        <div class="stat-value" id="statLevel">—</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Comparações</div>
+        <div class="stat-value" id="statCmp">—</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-label">Ponteiros</div>
+        <div class="stat-value" id="statPtrs">—</div>
+      </div>
+    </div>
+  </div>
+
+</aside>
+
+<!-- ════════════════════════════════ CANVAS -->
+<main>
+  <div class="canvas-toolbar">
+    <div class="status-dot idle" id="statusDot"></div>
+    <span class="toolbar-label" id="statusLabel">Pronto</span>
+    <div class="toolbar-sep"></div>
+    <span class="toolbar-hint" id="toolbarHint">Configure o nível máximo e clique em "Gerar Lista"</span>
+    <!-- Controles passo a passo (ocultos até iniciar animação) -->
+    <div class="step-controls" id="stepControls">
+      <span class="step-counter" id="stepCounter">1/1</span>
+      <button class="ctrl-btn" id="btnPrev" disabled>◀ Prev</button>
+      <button class="ctrl-btn ctrl-next" id="btnNextStep">Próximo ▶</button>
+      <button class="ctrl-btn ctrl-skip" id="btnSkip">⏭ Pular</button>
+    </div>
+  </div>
+
+  <div class="canvas-wrap" id="canvasWrap">
+    <div class="empty-state" id="emptyState">
+      <div class="empty-icon">⟶</div>
+      <div class="empty-text">Nenhuma lista gerada</div>
+      <div class="empty-sub">Configure o nível máximo e clique em "Gerar Lista"</div>
+    </div>
+    <div class="skiplist-container" id="skiplistContainer" style="display:none;"></div>
+  </div>
+</main>
+
+<!-- ════════════════════════════════ CODE PANEL -->
+<div class="codepanel">
+  <div class="resize-handle" id="resizeHandle" title="Arraste para redimensionar"></div>
+  <div class="codepanel-tabs">
+    <div class="tab active" data-tab="struct">struct / tipos</div>
+    <div class="tab" data-tab="insert">inserir</div>
+    <div class="tab" data-tab="search">buscar</div>
+    <div class="tab" data-tab="remove">remover</div>
+    <div class="tab" data-tab="exibir">exibir</div>
+    <div class="tab info-tab" data-tab="info">ℹ info</div>
+    <div class="tab-spacer"></div>
+    <button class="copy-btn" id="expandBtn" title="Abrir em tela cheia">⤢ expandir</button>
+    <button class="copy-btn" id="copyBtn">⎘ copiar</button>
+  </div>
+  <div class="codepanel-body">
+    <pre id="codeDisplay"></pre>
+    <div id="infoDisplay" style="display:none;"></div>
+  </div>
+</div>
+
+<!-- ════════════════════════════════ MODAL DE CÓDIGO -->
+<div id="codeModal" class="modal-overlay" style="display:none;">
+  <div class="modal-box">
+    <div class="modal-header">
+      <span class="modal-title" id="modalTitle">Código C</span>
+      <button class="modal-close" id="closeModal">✕ fechar</button>
+    </div>
+    <div class="modal-body">
+      <pre id="codeModalDisplay"></pre>
+      <div id="infoModal" style="display:none;"></div>
+    </div>
+    <div class="modal-footer">
+      <button class="modal-copy-btn" id="modalCopyBtn">⎘ copiar código</button>
+    </div>
+  </div>
+</div>
+
+<script>
+'use strict';
+
+/* ═══════════════════════════════════════════════════════════════
+   ESTRUTURA DE DADOS
+   Espelha fielmente a representação em C:
+     typedef struct Node { int key; int value; struct Node *forward[]; } Node;
+     typedef struct { Node *header; int level; } SkipList;
+   ═══════════════════════════════════════════════════════════════ */
+
+function SL_makeNode(key, value, level) {
+  // forward[0..level] — equivale ao array de ponteiros em C
+  return { key, value, level, forward: new Array(level + 1).fill(null) };
+}
+
+function SL_randomLevel(maxLevel, p) {
+  // Equivale ao randomLevel() em C: lança moeda até p, no máximo maxLevel vezes
+  let lvl = 0;
+  while (Math.random() < p && lvl < maxLevel) lvl++;
+  return lvl;
+}
+
+function SL_create(maxLevel, probability) {
+  // Sentinela com key = -Infinity age como o nó header com INT_MIN em C
+  const header = SL_makeNode(-Infinity, null, maxLevel);
+  return { header, level: 0, maxLevel, probability };
+}
+
+function SL_insert(sl, key, value) {
+  const update = new Array(sl.maxLevel + 1).fill(null);
+  let cur = sl.header;
+  let cmps = 0;
+
+  // Desce do nível mais alto até 0, coletando predecessores
+  for (let i = sl.level; i >= 0; i--) {
+    while (cur.forward[i] !== null && cur.forward[i].key < key) {
+      cur = cur.forward[i];
+      cmps++;
+    }
+    update[i] = cur;
+  }
+
+  cur = cur.forward[0];
+  cmps++;
+
+  // Chave já existe — atualiza valor
+  if (cur !== null && cur.key === key) {
+    cur.value = value;
+    return { inserted: false, cmps };
+  }
+
+  const newLevel = SL_randomLevel(sl.maxLevel, sl.probability);
+
+  if (newLevel > sl.level) {
+    for (let i = sl.level + 1; i <= newLevel; i++) update[i] = sl.header;
+    sl.level = newLevel;
+  }
+
+  const node = SL_makeNode(key, value, newLevel);
+  for (let i = 0; i <= newLevel; i++) {
+    node.forward[i]      = update[i].forward[i];
+    update[i].forward[i] = node;
+  }
+
+  return { inserted: true, cmps };
+}
+
+function SL_search(sl, key) {
+  let cur = sl.header;
+  let cmps = 0;
+
+  for (let i = sl.level; i >= 0; i--) {
+    while (cur.forward[i] !== null && cur.forward[i].key < key) {
+      cur = cur.forward[i];
+      cmps++;
+    }
+  }
+
+  cur = cur.forward[0];
+  cmps++;
+
+  if (cur !== null && cur.key === key) return { node: cur, cmps };
+  return { node: null, cmps };
+}
+
+function SL_remove(sl, key) {
+  const update = new Array(sl.maxLevel + 1).fill(null);
+  let cur = sl.header;
+  let cmps = 0;
+
+  for (let i = sl.level; i >= 0; i--) {
+    while (cur.forward[i] !== null && cur.forward[i].key < key) {
+      cur = cur.forward[i];
+      cmps++;
+    }
+    update[i] = cur;
+  }
+
+  cur = cur.forward[0];
+  cmps++;
+
+  if (cur === null || cur.key !== key) return { removed: false, cmps };
+
+  for (let i = 0; i <= sl.level; i++) {
+    if (update[i].forward[i] !== cur) break;
+    update[i].forward[i] = cur.forward[i];
+  }
+
+  // Ajusta nível da lista se necessário
+  while (sl.level > 0 && sl.header.forward[sl.level] === null) sl.level--;
+
+  return { removed: true, cmps };
+}
+
+// Retorna array ordenado de nós de dados percorrendo o nível 0
+function SL_dataNodes(sl) {
+  const nodes = [];
+  let p = sl.header.forward[0];
+  while (p !== null) { nodes.push(p); p = p.forward[0]; }
+  return nodes;
+}
+
+// Conta todos os ponteiros forward não-nulos na lista
+function SL_countPointers(sl) {
+  let count = 0;
+  // ponteiros do header
+  for (let i = 0; i <= sl.level; i++) if (sl.header.forward[i]) count++;
+  // ponteiros de cada nó
+  const nodes = SL_dataNodes(sl);
+  for (const n of nodes) {
+    for (let i = 0; i <= n.level; i++) if (n.forward[i]) count++;
+  }
+  return count;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   RENDERIZAÇÃO
+   Cada linha representa um nível.
+   Nós visíveis no nível L → caixa colorida.
+   Nós ausentes no nível L → espaço fantasma com fio passando.
+   Isso preserva o alinhamento de colunas entre níveis.
+   ═══════════════════════════════════════════════════════════════ */
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls)  e.className   = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+function makeSentinel(label, dataKey) {
+  const d = el('div', 'node node-sentinel');
+  d.appendChild(el('span', 'node-key', label));
+  if (dataKey) d.dataset.key = dataKey;
+  return d;
+}
+
+function makeDataNode(node) {
+  const d = el('div', 'node node-data');
+  d.dataset.key = String(node.key);
+  d.appendChild(el('span', 'node-key', String(node.key)));
+  d.appendChild(el('span', 'node-val', `val:${node.value}`));
+  d.title = `key: ${node.key}  value: ${node.value}  level: ${node.level + 1}`;
+  return d;
+}
+
+function render(sl) {
+  const container  = document.getElementById('skiplistContainer');
+  const emptyState = document.getElementById('emptyState');
+  container.innerHTML = '';
+
+  const dataNodes = SL_dataNodes(sl);
+
+  // Uma vez que render() é chamado, uma lista existe — esconde a tela inicial
+  emptyState.style.display = 'none';
+  container.style.display  = '';
+
+  for (let lvl = sl.level; lvl >= 0; lvl--) {
+    const row = el('div', 'level-row');
+    row.dataset.level = lvl;                    // ← para seleção de highlights
+
+    row.appendChild(el('div', 'level-label', `L${lvl + 1}`));
+    row.appendChild(makeSentinel('−∞', 'header'));
+
+    const visSet = new Set();
+    let p = sl.header.forward[lvl];
+    while (p) { visSet.add(p.key); p = p.forward[lvl]; }
+
+    for (const node of dataNodes) {
+      if (visSet.has(node.key)) {
+        row.appendChild(el('div', 'pointer-h'));
+        row.appendChild(makeDataNode(node));
+      } else {
+        row.appendChild(el('div', 'pointer-plain'));
+        const ghost = el('div', 'node-ghost');
+        ghost.dataset.key = String(node.key);   // ← ghosts também identificados
+        row.appendChild(ghost);
+      }
+    }
+
+    row.appendChild(el('div', 'pointer-h'));
+    row.appendChild(makeSentinel('+∞', 'tail'));
+    container.appendChild(row);
+  }
+
+  document.getElementById('statNodes').textContent = dataNodes.length;
+  document.getElementById('statLevel').textContent = sl.level + 1;
+  document.getElementById('statPtrs').textContent  = SL_countPointers(sl);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   ESTADO GLOBAL E HELPERS DE UI
+   ═══════════════════════════════════════════════════════════════ */
+
+let skiplist = null;
+
+function setStatus(type, label, hint) {
+  document.getElementById('statusDot').className   = `status-dot ${type}`;
+  document.getElementById('statusLabel').textContent = label;
+  document.getElementById('toolbarHint').textContent = hint;
+}
+
+function setCmps(n) {
+  document.getElementById('statCmp').textContent = n;
+}
+
+function getConfig() {
+  const rawMax  = parseInt(document.getElementById('maxLevel').value)   || 4;
+  const rawCnt  = parseInt(document.getElementById('nodeCount').value)  || 0;
+  const prob    = parseFloat(document.getElementById('probability').value) || 0.5;
+  return {
+    maxLevel: Math.max(0, Math.min(7, rawMax - 1)),  // 0-indexed internamente
+    count:    Math.max(0, Math.min(20, rawCnt)),
+    prob
+  };
+}
+
+function requireList() {
+  if (!skiplist) {
+    setStatus('idle', 'Sem lista', 'Clique em "Gerar Lista" primeiro');
+    return false;
+  }
+  return true;
+}
+
+function getKey() {
+  const k = parseInt(document.getElementById('keyInput').value);
+  if (isNaN(k)) {
+    setStatus('idle', 'Chave inválida', 'Digite um número inteiro no campo Chave');
+    return null;
+  }
+  return k;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   HANDLERS DOS BOTÕES
+   ═══════════════════════════════════════════════════════════════ */
+
+document.getElementById('btnGerar').addEventListener('click', () => {
+  const { maxLevel, count, prob } = getConfig();
+  skiplist = SL_create(maxLevel, prob);
+
+  // Insere `count` chaves únicas aleatórias (1–900)
+  const used = new Set();
+  let tries = 0;
+  while (used.size < count && tries < count * 30) {
+    const k = Math.floor(Math.random() * 900) + 1;
+    if (!used.has(k)) { used.add(k); SL_insert(skiplist, k, k * 10); }
+    tries++;
+  }
+
+  render(skiplist);
+  setCmps(0);
+  setStatus('ready', 'Lista gerada',
+    `${used.size} nó${used.size !== 1 ? 's' : ''} · MAX_LEVEL=${maxLevel + 1} · p=${prob}`);
+});
+
+document.getElementById('btnLimpar').addEventListener('click', () => {
+  const { maxLevel, prob } = getConfig();
+  skiplist = SL_create(maxLevel, prob);
+  render(skiplist);
+  setCmps(0);
+  setStatus('idle', 'Lista vazia', 'Insira elementos manualmente');
+});
+
+document.getElementById('btnRandom').addEventListener('click', () => {
+  document.getElementById('keyInput').value = Math.floor(Math.random() * 900) + 1;
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   DRY-RUN DE INSERÇÃO — gera passos sem modificar a lista
+   ═══════════════════════════════════════════════════════════════ */
+
+function dryRunInsert(sl, key, value) {
+  const steps  = [];
+  const update = new Array(sl.maxLevel + 1).fill(null);
+  let   cur    = sl.header;
+
+  // Snapshot das chaves em update[] para highlight
+  const upSnap = () =>
+    update.filter(Boolean).map(n => n.key === -Infinity ? 'header' : n.key);
+
+  steps.push({ type: 'start', level: sl.level, curKey: 'header',
+    msg: `Inserindo key=${key} — cursor no sentinela (−∞), nível L${sl.level + 1}`,
+    updateKeys: [], code: 'start' });
+
+  for (let i = sl.level; i >= 0; i--) {
+    steps.push({ type: 'enter_level', level: i,
+      curKey: cur.key === -Infinity ? 'header' : cur.key,
+      msg: `Nível L${i + 1}: cursor em ${cur.key === -Infinity ? '−∞' : cur.key}`,
+      updateKeys: upSnap(), code: 'enter_level' });
+
+    while (cur.forward[i] !== null && cur.forward[i].key < key) {
+      const nk = cur.forward[i].key;
+      steps.push({ type: 'compare_less', level: i,
+        curKey: cur.key === -Infinity ? 'header' : cur.key, compareKey: nk,
+        msg: `L${i + 1}: ${nk} < ${key} → avança`,
+        updateKeys: upSnap(), code: 'compare_less' });
+      cur = cur.forward[i];
+      steps.push({ type: 'move', level: i, curKey: cur.key,
+        msg: `L${i + 1}: cursor agora em ${cur.key}`,
+        updateKeys: upSnap(), code: 'compare_less' });
+    }
+
+    const fwd = cur.forward[i];
+    steps.push({ type: 'compare_ge', level: i,
+      curKey: cur.key === -Infinity ? 'header' : cur.key,
+      compareKey: fwd ? fwd.key : null,
+      msg: fwd ? `L${i + 1}: ${fwd.key} ≥ ${key} → desce de nível`
+               : `L${i + 1}: forward[${i}] = NULL → desce de nível`,
+      updateKeys: upSnap(), code: 'compare_ge' });
+
+    update[i] = cur;
+    steps.push({ type: 'record_update', level: i,
+      curKey: cur.key === -Infinity ? 'header' : cur.key,
+      msg: `update[${i}] ← ${cur.key === -Infinity ? '−∞' : cur.key}`,
+      updateKeys: upSnap(), code: 'record_update' });
+  }
+
+  // Verifica existência
+  const cand = cur.forward[0];
+  steps.push({ type: 'check_exists', level: 0,
+    curKey: cur.key === -Infinity ? 'header' : cur.key,
+    compareKey: cand ? cand.key : null,
+    msg: cand ? `Verifica: forward[0]=${cand.key} ${cand.key === key ? '==' : '!='} ${key}`
+              : `forward[0] = NULL — chave ${key} não existe`,
+    updateKeys: upSnap(), code: 'check_exists' });
+
+  if (cand !== null && cand.key === key) {
+    steps.push({ type: 'exists', level: 0, curKey: key, compareKey: null,
+      msg: `Chave ${key} já existe — valor será atualizado`,
+      updateKeys: [], code: 'exists' });
+    steps.push({ type: 'done', level: -1, insertKey: key,
+      msg: `✓ Chave ${key} atualizada`, updateKeys: [], code: 'done' });
+
+    return {
+      steps, isUpdate: true, newLevel: -1,
+      commit() { const n = update[0].forward[0]; if (n && n.key === key) n.value = value; }
+    };
+  }
+
+  // Nível aleatório (pré-gerado para ser usado no commit)
+  const newLevel = SL_randomLevel(sl.maxLevel, sl.probability);
+  steps.push({ type: 'random_level', level: newLevel,
+    msg: `Sorteio de nível: ${newLevel + 1}${newLevel > sl.level ? ' (lista sobe de nível!)' : ''}`,
+    updateKeys: [], code: 'random_level' });
+
+  if (newLevel > sl.level) {
+    steps.push({ type: 'level_up', level: newLevel,
+      msg: `Nível da lista: L${sl.level + 1} → L${newLevel + 1}`,
+      updateKeys: [], code: 'level_up' });
+  }
+
+  // Um passo por nível de encadeamento
+  for (let i = 0; i <= newLevel; i++) {
+    const predKey = update[i] ? (update[i].key === -Infinity ? 'header' : update[i].key) : 'header';
+    const succKey = update[i] && update[i].forward[i] ? update[i].forward[i].key : null;
+    steps.push({ type: 'link', level: i, insertKey: key,
+      msg: `L${i + 1}: ${predKey === 'header' ? '−∞' : predKey} → [${key}] → ${succKey ?? 'NULL'}`,
+      updateKeys: [predKey], code: 'link' });
+  }
+
+  steps.push({ type: 'done', level: -1, insertKey: key,
+    msg: `✓ key=${key} inserido! Aparece em ${newLevel + 1} nível${newLevel > 0 ? 'is' : ''}`,
+    updateKeys: [], code: 'done' });
+
+  return {
+    steps, isUpdate: false, newLevel,
+    commit() {
+      if (newLevel > sl.level) {
+        for (let i = sl.level + 1; i <= newLevel; i++) update[i] = sl.header;
+        sl.level = newLevel;
+      }
+      const node = SL_makeNode(key, value, newLevel);
+      for (let i = 0; i <= newLevel; i++) {
+        node.forward[i]      = update[i].forward[i];
+        update[i].forward[i] = node;
+      }
+    }
+  };
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   DRY-RUN DE BUSCA — percorre sem modificar a lista
+   ═══════════════════════════════════════════════════════════════ */
+
+function dryRunSearch(sl, key) {
+  const steps = [];
+  let cur = sl.header;
+
+  steps.push({ type: 'start', level: sl.level, curKey: 'header',
+    msg: `Buscando key=${key} — cursor no sentinela (−∞), nível L${sl.level + 1}`,
+    updateKeys: [], code: 's_start' });
+
+  for (let i = sl.level; i >= 0; i--) {
+    steps.push({ type: 'enter_level', level: i,
+      curKey: cur.key === -Infinity ? 'header' : cur.key,
+      msg: `Nível L${i + 1}: cursor em ${cur.key === -Infinity ? '−∞' : cur.key}`,
+      updateKeys: [], code: 'enter_level' });
+
+    while (cur.forward[i] !== null && cur.forward[i].key < key) {
+      const nk = cur.forward[i].key;
+      steps.push({ type: 'compare_less', level: i,
+        curKey: cur.key === -Infinity ? 'header' : cur.key, compareKey: nk,
+        msg: `L${i + 1}: ${nk} < ${key} → avança`,
+        updateKeys: [], code: 'compare_less' });
+      cur = cur.forward[i];
+      steps.push({ type: 'move', level: i, curKey: cur.key,
+        msg: `L${i + 1}: cursor agora em ${cur.key}`,
+        updateKeys: [], code: 'compare_less' });
+    }
+
+    const fwd = cur.forward[i];
+    steps.push({ type: 'compare_ge', level: i,
+      curKey: cur.key === -Infinity ? 'header' : cur.key,
+      compareKey: fwd ? fwd.key : null,
+      msg: fwd ? `L${i + 1}: ${fwd.key} ≥ ${key} → desce de nível`
+               : `L${i + 1}: forward[${i}] = NULL → desce de nível`,
+      updateKeys: [], code: 'compare_ge' });
+  }
+
+  // Verifica candidato em L0
+  const cand = cur.forward[0];
+  steps.push({ type: 'check_exists', level: 0,
+    curKey: cur.key === -Infinity ? 'header' : cur.key,
+    compareKey: cand ? cand.key : null,
+    msg: cand ? `Verifica: forward[0]=${cand.key} ${cand.key === key ? '==' : '!='} ${key}`
+              : `forward[0] = NULL — chave ${key} não existe`,
+    updateKeys: [], code: 's_check' });
+
+  if (cand !== null && cand.key === key) {
+    steps.push({ type: 's_found', level: 0, foundKey: cand.key,
+      msg: `✓ Encontrado! key=${key}, value=${cand.value}`,
+      updateKeys: [], code: 's_found' });
+  } else {
+    steps.push({ type: 's_not_found', level: -1,
+      compareKey: cand ? cand.key : null,
+      msg: `✗ key=${key} não encontrado na lista`,
+      updateKeys: [], code: 's_not_found' });
+  }
+
+  return { steps, isUpdate: true, commit() {} };
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   DRY-RUN DE REMOÇÃO — gera passos sem modificar a lista
+   ═══════════════════════════════════════════════════════════════ */
+
+function dryRunRemove(sl, key) {
+  const steps  = [];
+  const update = new Array(sl.maxLevel + 1).fill(null);
+  let   cur    = sl.header;
+
+  const upSnap = () =>
+    update.filter(Boolean).map(n => n.key === -Infinity ? 'header' : n.key);
+
+  steps.push({ type: 'start', level: sl.level, curKey: 'header',
+    msg: `Removendo key=${key} — cursor no sentinela (−∞), nível L${sl.level + 1}`,
+    updateKeys: [], code: 'r_start' });
+
+  for (let i = sl.level; i >= 0; i--) {
+    steps.push({ type: 'enter_level', level: i,
+      curKey: cur.key === -Infinity ? 'header' : cur.key,
+      msg: `Nível L${i + 1}: cursor em ${cur.key === -Infinity ? '−∞' : cur.key}`,
+      updateKeys: upSnap(), code: 'enter_level' });
+
+    while (cur.forward[i] !== null && cur.forward[i].key < key) {
+      const nk = cur.forward[i].key;
+      steps.push({ type: 'compare_less', level: i,
+        curKey: cur.key === -Infinity ? 'header' : cur.key, compareKey: nk,
+        msg: `L${i + 1}: ${nk} < ${key} → avança`,
+        updateKeys: upSnap(), code: 'compare_less' });
+      cur = cur.forward[i];
+      steps.push({ type: 'move', level: i, curKey: cur.key,
+        msg: `L${i + 1}: cursor agora em ${cur.key}`,
+        updateKeys: upSnap(), code: 'compare_less' });
+    }
+
+    const fwd = cur.forward[i];
+    steps.push({ type: 'compare_ge', level: i,
+      curKey: cur.key === -Infinity ? 'header' : cur.key,
+      compareKey: fwd ? fwd.key : null,
+      msg: fwd ? `L${i + 1}: ${fwd.key} ≥ ${key} → desce de nível`
+               : `L${i + 1}: forward[${i}] = NULL → desce de nível`,
+      updateKeys: upSnap(), code: 'compare_ge' });
+
+    update[i] = cur;
+    steps.push({ type: 'record_update', level: i,
+      curKey: cur.key === -Infinity ? 'header' : cur.key,
+      msg: `update[${i}] ← ${cur.key === -Infinity ? '−∞' : cur.key}`,
+      updateKeys: upSnap(), code: 'record_update' });
+  }
+
+  const cand = cur.forward[0];
+  steps.push({ type: 'check_exists', level: 0,
+    curKey: cur.key === -Infinity ? 'header' : cur.key,
+    compareKey: cand ? cand.key : null,
+    msg: cand ? `Verifica: forward[0]=${cand.key} ${cand.key === key ? '==' : '!='} ${key}`
+              : `forward[0] = NULL — chave não existe`,
+    updateKeys: upSnap(), code: 'check_exists' });
+
+  if (cand === null || cand.key !== key) {
+    steps.push({ type: 'r_not_found', level: -1,
+      msg: `✗ key=${key} não encontrado — nada removido`,
+      updateKeys: [], code: 'r_not_found' });
+    return { steps, isUpdate: true, commit() { return false; } };
+  }
+
+  // Marca o nó para remoção
+  steps.push({ type: 'r_mark', level: 0, removeKey: cand.key,
+    msg: `Nó key=${key} encontrado — marcando para desconexão`,
+    updateKeys: upSnap(), code: 'r_mark' });
+
+  // Um passo por nível que o nó ocupa (desconexão dos ponteiros)
+  for (let i = 0; i <= cand.level; i++) {
+    if (!update[i] || update[i].forward[i] !== cand) break;
+    const predKey = update[i].key === -Infinity ? 'header' : update[i].key;
+    const succKey = cand.forward[i] ? cand.forward[i].key : null;
+    steps.push({ type: 'r_unlink', level: i,
+      removeKey: cand.key, updateKeys: [predKey],
+      msg: `L${i + 1}: update[${i}](${predKey === 'header' ? '−∞' : predKey}) → ${succKey ?? 'NULL'} (pulando ${key})`,
+      code: 'r_unlink' });
+  }
+
+  steps.push({ type: 'r_done', level: -1, foundKey: key,
+    msg: `✓ key=${key} removido com sucesso`,
+    updateKeys: [], code: 'r_done' });
+
+  return {
+    steps, isUpdate: false,
+    commit() {
+      for (let i = 0; i <= sl.level; i++) {
+        if (!update[i] || update[i].forward[i] !== cand) break;
+        update[i].forward[i] = cand.forward[i];
+      }
+      while (sl.level > 0 && sl.header.forward[sl.level] === null) sl.level--;
+    }
+  };
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   SISTEMA DE HIGHLIGHTS
+   ═══════════════════════════════════════════════════════════════ */
+
+function clearHighlights() {
+  document.querySelectorAll(
+    '.hl-cursor,.hl-compare,.hl-update,.hl-insert,.hl-found,.hl-remove,.hl-active'
+  ).forEach(e => e.classList.remove(
+    'hl-cursor','hl-compare','hl-update','hl-insert','hl-found','hl-remove','hl-active'
+  ));
+}
+
+function applyHighlights(h) {
+  const c = document.getElementById('skiplistContainer');
+  if (!h || !c) return;
+
+  if (h.activeLevel >= 0) {
+    c.querySelector(`.level-row[data-level="${h.activeLevel}"]`)
+      ?.classList.add('hl-active');
+  }
+
+  const sel = k => c.querySelectorAll(`[data-key="${k}"]`);
+
+  if (h.cursorKey  != null) sel(h.cursorKey).forEach(e => e.classList.add('hl-cursor'));
+  if (h.compareKey != null) sel(h.compareKey).forEach(e => e.classList.add('hl-compare'));
+  (h.updateKeys || []).forEach(k => { if (k != null) sel(k).forEach(e => e.classList.add('hl-update')); });
+  if (h.insertKey  != null) sel(h.insertKey).forEach(e => e.classList.add('hl-insert'));
+  if (h.foundKey   != null) sel(h.foundKey).forEach(e => e.classList.add('hl-found'));
+  if (h.removeKey  != null) sel(h.removeKey).forEach(e => e.classList.add('hl-remove'));
+}
+
+function stepToHighlights(step) {
+  return {
+    activeLevel: step.level ?? -1,
+    cursorKey:   step.curKey     ?? null,
+    compareKey:  step.compareKey ?? null,
+    updateKeys:  step.updateKeys || [],
+    insertKey:   step.insertKey  ?? null,
+    foundKey:    step.foundKey   ?? null,
+    removeKey:   step.removeKey  ?? null,
+  };
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   CONTROLADOR DE PASSOS  (insert | search | remove)
+   ═══════════════════════════════════════════════════════════════ */
+
+let stepState = null;
+// stepState = { steps, commit, committed, stepIdx, isUpdate, operation }
+
+// Mapeia operação → tab e label da toolbar
+const OP_META = {
+  insert: { tab: 'insert', label: 'Inserção',  dot: 'insert', fallbackCode: 'insert' },
+  search: { tab: 'search', label: 'Busca',     dot: 'search', fallbackCode: 'search' },
+  remove: { tab: 'remove', label: 'Remoção',   dot: 'remove', fallbackCode: 'remove' },
+};
+
+/* switchTab é definida na seção de painel de código abaixo */
+
+function showStep(idx) {
+  const st   = stepState;
+  const step = st.steps[idx];
+  const meta = OP_META[st.operation];
+
+  // ── Commit lazy por operação ──────────────────────────────
+  // Só dispara quando não-committed; cada caso define o passo gatilho:
+  //   insert novo   → 'link' (primeiro encadeamento) ou 'done'
+  //   insert update → 'done' (após mostrar 'exists')
+  //   remove        → 'r_done' (após mostrar todos os r_unlink)
+  //   search / remove-not-found → já nascem committed=true, nunca entram aqui
+  if (!st.committed) {
+    const trigger =
+      (st.operation === 'insert' && !st.isUpdate && (step.type === 'link' || step.type === 'done')) ||
+      (st.operation === 'insert' &&  st.isUpdate &&  step.type === 'done') ||
+      (st.operation === 'remove' &&  step.type === 'r_done');
+
+    if (trigger) {
+      st.commit();
+      st.committed = true;
+      render(skiplist);
+    }
+  }
+
+  clearHighlights();
+  applyHighlights(stepToHighlights(step));
+
+  document.getElementById('stepCounter').textContent = `${idx + 1} / ${st.steps.length}`;
+
+  // Dot de status: 'ready' nos passos finais bem-sucedidos
+  const isDone  = ['done','s_found','r_done'].includes(step.type);
+  const isFail  = ['s_not_found','r_not_found'].includes(step.type);
+  const dotType = isDone ? 'ready' : isFail ? 'idle' : meta.dot;
+  setStatus(dotType, `${meta.label} · passo ${idx + 1}`, step.msg);
+
+  // Garante que a tab certa está ativa e atualiza o snippet de código
+  if (activeTabName !== meta.tab) activateTab(meta.tab);
+  document.getElementById('codeDisplay').innerHTML =
+    STEP_CODE[step.code] || CODE_HTML[meta.fallbackCode];
+
+  document.getElementById('btnPrev').disabled     = idx === 0 || st.committed;
+  document.getElementById('btnNextStep').disabled = idx === st.steps.length - 1;
+  st.stepIdx = idx;
+}
+
+function startStepMode(steps, commitFn, isUpdate, operation) {
+  stopStepMode();
+  // committed=true de início apenas para operações verdadeiramente sem mutação:
+  //   search          → nunca modifica a lista
+  //   remove-not-found (isUpdate=true) → commit() é no-op
+  // insert-update também tem isUpdate=true, MAS tem commit real → committed=false
+  const alreadyCommitted = operation === 'search' ||
+                           (operation === 'remove' && isUpdate);
+  stepState = { steps, commit: commitFn, committed: alreadyCommitted,
+                stepIdx: 0, isUpdate, operation };
+  document.getElementById('stepControls').classList.add('visible');
+  document.getElementById('toolbarHint').style.display = 'none';
+  showStep(0);
+}
+
+function stopStepMode() {
+  if (!stepState) return;
+  stepState = null;
+  clearHighlights();
+  document.getElementById('stepControls').classList.remove('visible');
+  document.getElementById('toolbarHint').style.display = '';
+}
+
+document.getElementById('btnPrev').addEventListener('click', () => {
+  if (!stepState || stepState.stepIdx <= 0 || stepState.committed) return;
+  showStep(stepState.stepIdx - 1);
+});
+
+document.getElementById('btnNextStep').addEventListener('click', () => {
+  if (!stepState) return;
+  if (stepState.stepIdx >= stepState.steps.length - 1) {
+    // salva antes de stopStepMode zerar stepState
+    const { operation } = stepState;
+    if (!stepState.committed) { stepState.commit(); stepState.committed = true; }
+    stopStepMode();
+    render(skiplist);
+    setCmps(0);
+    setStatus('ready', `${OP_META[operation].label} concluída`, '');
+    return;
+  }
+  showStep(stepState.stepIdx + 1);
+});
+
+document.getElementById('btnSkip').addEventListener('click', () => {
+  if (!stepState) return;
+  // salva antes de stopStepMode zerar stepState
+  const { operation } = stepState;
+  if (!stepState.committed) { stepState.commit(); stepState.committed = true; }
+  stopStepMode();
+  render(skiplist);
+  setCmps(0);
+  setStatus('ready', `${OP_META[operation].label} concluída (pulado)`, '');
+});
+
+/* ── Modo toggle ──────────────────────────────────────────── */
+document.getElementById('modeDirect').addEventListener('click', () => {
+  document.getElementById('modeDirect').classList.add('active');
+  document.getElementById('modeStep').classList.remove('active');
+});
+document.getElementById('modeStep').addEventListener('click', () => {
+  document.getElementById('modeStep').classList.add('active');
+  document.getElementById('modeDirect').classList.remove('active');
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   TRECHOS DE CÓDIGO C POR PASSO
+   ═══════════════════════════════════════════════════════════════ */
+
+const STEP_CODE = {
+
+/* ── Compartilhados: inserção e remoção ─────────────────────── */
+
+start:  /* inserção — inicializa cursor + vetor de predecessores */
+`<span class="cm">/* passo: inicializa cursor e vetor atualizar[] */</span>
+<span class="hl-line"><span class="ty">No</span> *atualizar[<span class="nm">MAX_NIVEL</span> + <span class="nm">1</span>];</span>
+<span class="hl-line"><span class="ty">No</span> *cur = ls-&gt;cabeca;  <span class="cm">// cursor no sentinela (−∞)</span></span>`,
+
+s_start:  /* busca — sem vetor de predecessores */
+`<span class="cm">/* passo: inicializa cursor */</span>
+<span class="hl-line"><span class="ty">No</span> *cur = ls-&gt;cabeca;  <span class="cm">// cursor no sentinela (−∞)</span></span>
+<span class="cm">// percorre do nível mais alto até L0</span>`,
+
+r_start:  /* remoção — inicializa cursor + vetor de predecessores */
+`<span class="cm">/* passo: inicializa cursor e vetor atualizar[] */</span>
+<span class="hl-line"><span class="ty">No</span> *atualizar[<span class="nm">MAX_NIVEL</span> + <span class="nm">1</span>];</span>
+<span class="hl-line"><span class="ty">No</span> *cur = ls-&gt;cabeca;  <span class="cm">// cursor no sentinela (−∞)</span></span>`,
+
+enter_level:
+`<span class="cm">/* passo: entra no nível i */</span>
+<span class="hl-line"><span class="kw">for</span> (<span class="ty">int</span> i = ls-&gt;nivel; i &gt;= <span class="nm">0</span>; i--) {</span>
+    <span class="cm">// avança enquanto prox[i].chave &lt; chave…</span>`,
+
+compare_less:
+`<span class="cm">/* passo: comparação → avança */</span>
+    <span class="hl-line"><span class="kw">while</span> (cur-&gt;prox[i] &amp;&amp;
+           cur-&gt;prox[i]-&gt;chave <span class="kw">&lt;</span> chave)   <span class="cm">// VERDADEIRO</span></span>
+    <span class="hl-line">    cur = cur-&gt;prox[i];               <span class="cm">// avança cursor</span></span>`,
+
+compare_ge:
+`<span class="cm">/* passo: comparação → para */</span>
+    <span class="hl-line"><span class="kw">while</span> (cur-&gt;prox[i] &amp;&amp;
+           cur-&gt;prox[i]-&gt;chave <span class="kw">&lt;</span> chave)   <span class="cm">// FALSO → sai</span></span>
+    <span class="cm">// prox[i].chave ≥ chave, ou NULL — desce de nível</span>`,
+
+record_update:
+`<span class="cm">/* passo: salva predecessor do nível i */</span>
+    <span class="kw">while</span> (...) cur = cur-&gt;prox[i];
+    <span class="hl-line">atualizar[i] = cur;  <span class="cm">// predecessor salvo</span></span>
+}`,
+
+check_exists:
+`<span class="cm">/* passo: verifica candidato em L0 */</span>
+<span class="hl-line">cur = cur-&gt;prox[<span class="nm">0</span>];   <span class="cm">// nó candidato em L0</span></span>
+<span class="hl-line"><span class="kw">if</span> (cur &amp;&amp; cur-&gt;chave == chave) { ... }</span>`,
+
+/* ── Inserção ───────────────────────────────────────────────── */
+
+exists:
+`<span class="cm">/* passo: chave duplicada — atualiza valor */</span>
+<span class="kw">if</span> (cur &amp;&amp; cur-&gt;chave == chave) {
+    <span class="hl-line">cur-&gt;valor = valor;</span>
+    <span class="hl-line"><span class="kw">return</span>;  <span class="cm">// nó já existe, valor atualizado</span></span>
+}`,
+
+random_level:
+`<span class="cm">/* passo: sorteia nível do novo nó */</span>
+<span class="hl-line"><span class="ty">int</span> novoNivel = <span class="fn">nivelAleatorio</span>();</span>
+<span class="cm">// lança moeda (p=prob) repetidamente até MAX_NIVEL</span>`,
+
+level_up:
+`<span class="cm">/* passo: lista sobe de nível */</span>
+<span class="kw">if</span> (novoNivel &gt; ls-&gt;nivel) {
+    <span class="hl-line">    <span class="kw">for</span> (...) atualizar[i] = ls-&gt;cabeca;</span>
+    <span class="hl-line">    ls-&gt;nivel = novoNivel;</span>
+}`,
+
+link:
+`<span class="cm">/* passo: encadeia nó neste nível */</span>
+<span class="kw">for</span> (<span class="ty">int</span> i = <span class="nm">0</span>; i &lt;= novoNivel; i++) {
+    <span class="hl-line">    no-&gt;prox[i]          = atualizar[i]-&gt;prox[i];</span>
+    <span class="hl-line">    atualizar[i]-&gt;prox[i] = no;</span>
+}`,
+
+done:
+`<span class="cm">/* ✓ inserção concluída */</span>
+<span class="hl-line"><span class="cm">// novo nó encadeado em todos os seus níveis</span></span>
+<span class="cm">// Complexidade esperada: O(log n)</span>`,
+
+/* ── Busca ─────────────────────────────────────────────────── */
+
+s_check:
+`<span class="cm">/* passo: verifica candidato em L0 */</span>
+<span class="hl-line">cur = cur-&gt;prox[<span class="nm">0</span>];              <span class="cm">// candidato</span></span>
+<span class="hl-line"><span class="kw">if</span> (cur &amp;&amp; cur-&gt;chave == chave)  <span class="cm">// encontrado?</span></span>`,
+
+s_found:
+`<span class="cm">/* ✓ chave encontrada */</span>
+<span class="kw">if</span> (cur &amp;&amp; cur-&gt;chave == chave)
+    <span class="hl-line"><span class="kw">return</span> cur;   <span class="cm">// ← ponteiro para o nó</span></span>`,
+
+s_not_found:
+`<span class="cm">/* ✗ chave não encontrada */</span>
+<span class="kw">if</span> (cur &amp;&amp; cur-&gt;chave == chave)
+    <span class="kw">return</span> cur;
+<span class="hl-line"><span class="kw">return</span> <span class="nm">NULL</span>;   <span class="cm">// não existe na lista</span></span>`,
+
+/* ── Remoção ───────────────────────────────────────────────── */
+
+r_mark:
+`<span class="cm">/* passo: nó encontrado — será removido */</span>
+<span class="hl-line">cur = cur-&gt;prox[<span class="nm">0</span>];                    <span class="cm">// ← nó a remover</span></span>
+<span class="hl-line"><span class="kw">if</span> (!cur || cur-&gt;chave != chave) <span class="kw">return</span> <span class="nm">0</span>;</span>
+<span class="cm">// chave encontrada — prossegue desconectando ponteiros</span>`,
+
+r_unlink:
+`<span class="cm">/* passo: desconecta nó neste nível */</span>
+<span class="kw">for</span> (<span class="ty">int</span> i = <span class="nm">0</span>; i &lt;= ls-&gt;nivel; i++) {
+    <span class="kw">if</span> (atualizar[i]-&gt;prox[i] != cur) <span class="kw">break</span>;
+    <span class="hl-line">    atualizar[i]-&gt;prox[i] = cur-&gt;prox[i]; <span class="cm">// pula o nó</span></span>
+}`,
+
+r_not_found:
+`<span class="cm">/* ✗ chave não encontrada */</span>
+<span class="hl-line"><span class="kw">if</span> (!cur || cur-&gt;chave != chave)</span>
+    <span class="hl-line"><span class="kw">return</span> <span class="nm">0</span>;  <span class="cm">// nó não existe</span></span>`,
+
+r_done:
+`<span class="cm">/* ✓ remoção concluída */</span>
+<span class="fn">free</span>(cur);
+<span class="hl-line"><span class="kw">while</span> (ls-&gt;nivel &gt; <span class="nm">0</span> &amp;&amp; !ls-&gt;cabeca-&gt;prox[ls-&gt;nivel])</span>
+<span class="hl-line">    ls-&gt;nivel--;  <span class="cm">// ajusta nível da lista</span></span>`
+};
+
+/* ── Inserção com suporte a passo a passo ─────────────────── */
+document.getElementById('btnInserir').addEventListener('click', () => {
+  if (!requireList()) return;
+  const key = getKey();
+  if (key === null) return;
+  const val = key * 10;
+
+  const isStepMode = document.getElementById('modeStep').classList.contains('active');
+
+  if (!isStepMode) {
+    // Modo direto (comportamento anterior)
+    const { inserted, cmps } = SL_insert(skiplist, key, val);
+    render(skiplist);
+    setCmps(cmps);
+    setStatus('insert',
+      inserted ? `Inserido: ${key}` : `Atualizado: ${key}`,
+      inserted ? `key=${key}  value=${val}  cmps=${cmps}`
+               : `Chave ${key} já existia — valor atualizado  cmps=${cmps}`);
+  } else {
+    // Modo passo a passo
+    const { steps, commit, isUpdate } = dryRunInsert(skiplist, key, val);
+    startStepMode(steps, commit, isUpdate, 'insert');
+  }
+});
+
+document.getElementById('btnBuscar').addEventListener('click', () => {
+  if (!requireList()) return;
+  const key = getKey();
+  if (key === null) return;
+
+  const isStepMode = document.getElementById('modeStep').classList.contains('active');
+
+  if (!isStepMode) {
+    const { node, cmps } = SL_search(skiplist, key);
+    setCmps(cmps);
+    // Destaca nó encontrado por 1.5s mesmo no modo direto
+    if (node) {
+      document.querySelectorAll(`[data-key="${key}"]`)
+        .forEach(e => e.classList.add('hl-found'));
+      setStatus('search', `Encontrado: ${key}`,
+        `value=${node.value}  level=${node.level + 1}  comparações=${cmps}`);
+      setTimeout(() => clearHighlights(), 1500);
+    } else {
+      setStatus('search', `Não encontrado: ${key}`,
+        `key=${key} não existe na lista  comparações=${cmps}`);
+    }
+    activateTab('search');
+  } else {
+    const { steps, commit, isUpdate } = dryRunSearch(skiplist, key);
+    startStepMode(steps, commit, isUpdate, 'search');
+  }
+});
+
+document.getElementById('btnRemover').addEventListener('click', () => {
+  if (!requireList()) return;
+  const key = getKey();
+  if (key === null) return;
+
+  const isStepMode = document.getElementById('modeStep').classList.contains('active');
+
+  if (!isStepMode) {
+    const { removed, cmps } = SL_remove(skiplist, key);
+    if (removed) render(skiplist);
+    setCmps(cmps);
+    setStatus('remove',
+      removed ? `Removido: ${key}` : `Não encontrado: ${key}`,
+      removed ? `Nó key=${key} removido  comparações=${cmps}`
+              : `key=${key} não existe na lista  comparações=${cmps}`);
+    activateTab('remove');
+  } else {
+    const { steps, commit, isUpdate } = dryRunRemove(skiplist, key);
+    startStepMode(steps, commit, isUpdate, 'remove');
+  }
+});
+
+document.getElementById('speed').addEventListener('input', function () {
+  document.getElementById('speedVal').textContent = this.value + 'ms';
+});
+
+/* ═══════════════════════════════════════════════════════════════
+   PAINEL DE CÓDIGO C
+   ═══════════════════════════════════════════════════════════════ */
+
+const CODE_HTML = {
+
+struct: `<span class="cm">/* ─── tipos e criação ───────────────────────────────────────── */</span>
+
+<span class="kw">#include</span> <span class="nm">&lt;stdio.h&gt;</span>
+<span class="kw">#include</span> <span class="nm">&lt;stdlib.h&gt;</span>
+<span class="kw">#include</span> <span class="nm">&lt;limits.h&gt;</span>
+<span class="kw">#include</span> <span class="nm">&lt;time.h&gt;</span>
+
+<span class="kw">#define</span> <span class="nm">MAX_NIVEL</span>    <span class="nm">4</span>
+<span class="kw">#define</span> <span class="nm">PROBABILIDADE</span> <span class="nm">0.5f</span>
+
+<span class="kw">typedef struct</span> <span class="ty">No</span> {
+    <span class="ty">int</span>         chave;
+    <span class="ty">int</span>         valor;
+    <span class="kw">struct</span> <span class="ty">No</span> *prox[<span class="nm">MAX_NIVEL</span> + <span class="nm">1</span>];
+} <span class="ty">No</span>;
+
+<span class="kw">typedef struct</span> {
+    <span class="ty">No</span> *cabeca;   <span class="cm">/* nó sentinela (chave = INT_MIN) */</span>
+    <span class="ty">int</span> nivel;    <span class="cm">/* nível mais alto em uso (0-indexado) */</span>
+} <span class="ty">ListaSaltos</span>;
+
+<span class="ty">No</span> *<span class="fn">criarNo</span>(<span class="ty">int</span> chave, <span class="ty">int</span> valor, <span class="ty">int</span> nivel) {
+    <span class="ty">No</span> *no = (<span class="ty">No</span> *) <span class="fn">malloc</span>(<span class="kw">sizeof</span>(<span class="ty">No</span>));
+    no-&gt;chave = chave;
+    no-&gt;valor = valor;
+    <span class="kw">for</span> (<span class="ty">int</span> i = <span class="nm">0</span>; i &lt;= nivel; i++)
+        no-&gt;prox[i] = <span class="nm">NULL</span>;
+    <span class="kw">return</span> no;
+}
+
+<span class="ty">int</span> <span class="fn">nivelAleatorio</span>() {
+    <span class="ty">int</span> lvl = <span class="nm">0</span>;
+    <span class="kw">while</span> ((<span class="ty">float</span>) <span class="fn">rand</span>() / <span class="nm">RAND_MAX</span> &lt; <span class="nm">PROBABILIDADE</span>
+           &amp;&amp; lvl &lt; <span class="nm">MAX_NIVEL</span>)
+        lvl++;
+    <span class="kw">return</span> lvl;
+}
+
+<span class="ty">ListaSaltos</span> *<span class="fn">criarLista</span>() {
+    <span class="ty">ListaSaltos</span> *ls = (<span class="ty">ListaSaltos</span> *) <span class="fn">malloc</span>(<span class="kw">sizeof</span>(<span class="ty">ListaSaltos</span>));
+    ls-&gt;cabeca = <span class="fn">criarNo</span>(<span class="nm">INT_MIN</span>, <span class="nm">0</span>, <span class="nm">MAX_NIVEL</span>);
+    ls-&gt;nivel  = <span class="nm">0</span>;
+    <span class="kw">return</span> ls;
+}`,
+
+insert: `<span class="cm">/* ─── inserção ──────────────────────────────────────────────── */</span>
+
+<span class="kw">void</span> <span class="fn">inserir</span>(<span class="ty">ListaSaltos</span> *ls, <span class="ty">int</span> chave, <span class="ty">int</span> valor) {
+    <span class="ty">No</span> *atualizar[<span class="nm">MAX_NIVEL</span> + <span class="nm">1</span>];
+    <span class="ty">No</span> *cur = ls-&gt;cabeca;
+
+    <span class="cm">/* desce do nível mais alto, guardando predecessores */</span>
+    <span class="kw">for</span> (<span class="ty">int</span> i = ls-&gt;nivel; i &gt;= <span class="nm">0</span>; i--) {
+        <span class="kw">while</span> (cur-&gt;prox[i] &amp;&amp; cur-&gt;prox[i]-&gt;chave &lt; chave)
+            cur = cur-&gt;prox[i];
+        atualizar[i] = cur;
+    }
+
+    cur = cur-&gt;prox[<span class="nm">0</span>];
+
+    <span class="kw">if</span> (cur &amp;&amp; cur-&gt;chave == chave) {  <span class="cm">/* chave duplicada: atualiza */</span>
+        cur-&gt;valor = valor;
+        <span class="kw">return</span>;
+    }
+
+    <span class="ty">int</span> novoNivel = <span class="fn">nivelAleatorio</span>();
+
+    <span class="kw">if</span> (novoNivel &gt; ls-&gt;nivel) {
+        <span class="kw">for</span> (<span class="ty">int</span> i = ls-&gt;nivel + <span class="nm">1</span>; i &lt;= novoNivel; i++)
+            atualizar[i] = ls-&gt;cabeca;
+        ls-&gt;nivel = novoNivel;
+    }
+
+    <span class="ty">No</span> *no = <span class="fn">criarNo</span>(chave, valor, novoNivel);
+
+    <span class="kw">for</span> (<span class="ty">int</span> i = <span class="nm">0</span>; i &lt;= novoNivel; i++) {
+        no-&gt;prox[i]          = atualizar[i]-&gt;prox[i];
+        atualizar[i]-&gt;prox[i] = no;
+    }
+}`,
+
+search: `<span class="cm">/* ─── busca ─────────────────────────────────────────────────── */</span>
+
+<span class="ty">No</span> *<span class="fn">buscar</span>(<span class="ty">ListaSaltos</span> *ls, <span class="ty">int</span> chave) {
+    <span class="ty">No</span> *cur = ls-&gt;cabeca;
+
+    <span class="cm">/* percorre do nível mais alto: salta o máximo possível */</span>
+    <span class="kw">for</span> (<span class="ty">int</span> i = ls-&gt;nivel; i &gt;= <span class="nm">0</span>; i--)
+        <span class="kw">while</span> (cur-&gt;prox[i] &amp;&amp; cur-&gt;prox[i]-&gt;chave &lt; chave)
+            cur = cur-&gt;prox[i];
+
+    cur = cur-&gt;prox[<span class="nm">0</span>];
+
+    <span class="kw">if</span> (cur &amp;&amp; cur-&gt;chave == chave)
+        <span class="kw">return</span> cur;   <span class="cm">/* encontrado */</span>
+
+    <span class="kw">return</span> <span class="nm">NULL</span>;      <span class="cm">/* não encontrado */</span>
+}`,
+
+remove: `<span class="cm">/* ─── remoção ───────────────────────────────────────────────── */</span>
+
+<span class="ty">int</span> <span class="fn">remover</span>(<span class="ty">ListaSaltos</span> *ls, <span class="ty">int</span> chave) {
+    <span class="ty">No</span> *atualizar[<span class="nm">MAX_NIVEL</span> + <span class="nm">1</span>];
+    <span class="ty">No</span> *cur = ls-&gt;cabeca;
+
+    <span class="kw">for</span> (<span class="ty">int</span> i = ls-&gt;nivel; i &gt;= <span class="nm">0</span>; i--) {
+        <span class="kw">while</span> (cur-&gt;prox[i] &amp;&amp; cur-&gt;prox[i]-&gt;chave &lt; chave)
+            cur = cur-&gt;prox[i];
+        atualizar[i] = cur;
+    }
+
+    cur = cur-&gt;prox[<span class="nm">0</span>];
+
+    <span class="kw">if</span> (!cur || cur-&gt;chave != chave) <span class="kw">return</span> <span class="nm">0</span>;  <span class="cm">/* não encontrado */</span>
+
+    <span class="cm">/* desconecta o nó de todos os níveis em que aparece */</span>
+    <span class="kw">for</span> (<span class="ty">int</span> i = <span class="nm">0</span>; i &lt;= ls-&gt;nivel; i++) {
+        <span class="kw">if</span> (atualizar[i]-&gt;prox[i] != cur) <span class="kw">break</span>;
+        atualizar[i]-&gt;prox[i] = cur-&gt;prox[i];
+    }
+
+    <span class="fn">free</span>(cur);
+
+    <span class="cm">/* reduz o nível da lista se ficou vazio no topo */</span>
+    <span class="kw">while</span> (ls-&gt;nivel &gt; <span class="nm">0</span> &amp;&amp; !ls-&gt;cabeca-&gt;prox[ls-&gt;nivel])
+        ls-&gt;nivel--;
+
+    <span class="kw">return</span> <span class="nm">1</span>;  <span class="cm">/* removido com sucesso */</span>
+}`,
+
+exibir: `<span class="cm">/* ─── exibição ──────────────────────────────────────────────── */</span>
+
+<span class="kw">void</span> <span class="fn">exibir</span>(<span class="ty">ListaSaltos</span> *ls) {
+    <span class="fn">printf</span>(<span class="nm">"Lista com Saltos (nivel atual: %d):\n"</span>, ls-&gt;nivel + <span class="nm">1</span>);
+
+    <span class="kw">for</span> (<span class="ty">int</span> i = ls-&gt;nivel; i &gt;= <span class="nm">0</span>; i--) {
+        <span class="ty">No</span> *cur = ls-&gt;cabeca-&gt;prox[i];
+        <span class="fn">printf</span>(<span class="nm">"L%d: -inf"</span>, i + <span class="nm">1</span>);
+        <span class="kw">while</span> (cur != <span class="nm">NULL</span>) {
+            <span class="fn">printf</span>(<span class="nm">" --&gt; %d"</span>, cur-&gt;chave);
+            cur = cur-&gt;prox[i];
+        }
+        <span class="fn">printf</span>(<span class="nm">" --&gt; +inf\n"</span>);
+    }
+}
+
+<span class="cm">/* ─── liberação de memória ───────────────────────────────────── */</span>
+
+<span class="kw">void</span> <span class="fn">destruirLista</span>(<span class="ty">ListaSaltos</span> *ls) {
+    <span class="ty">No</span> *cur = ls-&gt;cabeca;
+    <span class="kw">while</span> (cur != <span class="nm">NULL</span>) {
+        <span class="ty">No</span> *prox = cur-&gt;prox[<span class="nm">0</span>];
+        <span class="fn">free</span>(cur);
+        cur = prox;
+    }
+    <span class="fn">free</span>(ls);
+}
+
+<span class="cm">/* ─── exemplo de uso ─────────────────────────────────────────── */</span>
+
+<span class="ty">int</span> <span class="fn">main</span>() {
+    <span class="fn">srand</span>(<span class="fn">time</span>(<span class="nm">NULL</span>));
+
+    <span class="ty">ListaSaltos</span> *ls = <span class="fn">criarLista</span>();
+
+    <span class="fn">inserir</span>(ls, <span class="nm">10</span>, <span class="nm">100</span>);
+    <span class="fn">inserir</span>(ls, <span class="nm">30</span>, <span class="nm">300</span>);
+    <span class="fn">inserir</span>(ls, <span class="nm">20</span>, <span class="nm">200</span>);
+    <span class="fn">inserir</span>(ls, <span class="nm">50</span>, <span class="nm">500</span>);
+
+    <span class="fn">exibir</span>(ls);
+
+    <span class="ty">No</span> *encontrado = <span class="fn">buscar</span>(ls, <span class="nm">30</span>);
+    <span class="kw">if</span> (encontrado)
+        <span class="fn">printf</span>(<span class="nm">"Encontrado: chave=%d valor=%d\n"</span>,
+               encontrado-&gt;chave, encontrado-&gt;valor);
+
+    <span class="fn">remover</span>(ls, <span class="nm">30</span>);
+    <span class="fn">exibir</span>(ls);
+
+    <span class="fn">destruirLista</span>(ls);
+    <span class="kw">return</span> <span class="nm">0</span>;
+}`
+};
+
+/* ─── Conteúdo da aba "info" ─────────────────────────────────── */
+const INFO_HTML = `
+<span class="info-title">Lista com Saltos <span class="info-sub">(Skip List)</span></span>
+
+<div class="info-cols">
+<div class="info-section">
+<h3>O que é?</h3>
+<p>Uma <strong>Lista com Saltos</strong> é uma estrutura de dados probabilística que estende a lista encadeada simples com múltiplas camadas de ponteiros. Esses atalhos permitem saltar blocos de nós durante a busca, alcançando desempenho O(log&nbsp;n) esperado — comparável a árvores balanceadas, com implementação muito mais simples.</p>
+</div>
+
+<div class="info-section">
+<h3>Algoritmo de busca</h3>
+<ol>
+  <li>Começa no sentinela <code>−∞</code> no nível mais alto</li>
+  <li>Avança enquanto <code>prox[i].chave &lt; alvo</code></li>
+  <li>Quando não pode avançar, desce um nível (<code>i--</code>)</li>
+  <li>Ao atingir L1, verifica o candidato em <code>prox[0]</code></li>
+</ol>
+</div>
+</div>
+
+<div class="info-section">
+<h3>Estrutura em níveis</h3>
+<!--
+  Colunas (22 por linha, sem contar o label):
+  col 1=−∞  2=wire  3=10  4=wire  5=20  6=wire  7=30  8=wire
+  9=42  10=wire  11=55  12=wire  13=60  14=wire  15=75  16=wire
+  17=88  18=wire  19=95  20=wire  21=+∞
+  Nós visiveis em cada nivel:
+    L4: −∞(1) 60(13) +∞(21)
+    L3: −∞(1) 30(7)  60(13) +∞(21)
+    L2: −∞(1) 30(7)  60(13) 75(15) +∞(21)
+    L1: todos
+-->
+<table class="skip-diagram" cellspacing="0">
+  <colgroup>
+    <col style="width:26px">
+    <col style="width:30px"><col><col style="width:30px"><col><col style="width:30px"><col>
+    <col style="width:30px"><col><col style="width:30px"><col><col style="width:30px"><col>
+    <col style="width:30px"><col><col style="width:30px"><col><col style="width:30px"><col>
+    <col style="width:30px"><col><col style="width:30px">
+  </colgroup>
+  <tbody>
+    <tr>
+      <td class="sdl">L4</td>
+      <td class="sdn sds">−∞</td>
+      <td class="sdw" colspan="11"></td>
+      <td class="sdn sdd">60</td>
+      <td class="sdw" colspan="7"></td>
+      <td class="sdn sds">+∞</td>
+    </tr>
+    <tr>
+      <td class="sdl">L3</td>
+      <td class="sdn sds">−∞</td>
+      <td class="sdw" colspan="5"></td>
+      <td class="sdn sdd">30</td>
+      <td class="sdw" colspan="5"></td>
+      <td class="sdn sdd">60</td>
+      <td class="sdw" colspan="7"></td>
+      <td class="sdn sds">+∞</td>
+    </tr>
+    <tr>
+      <td class="sdl">L2</td>
+      <td class="sdn sds">−∞</td>
+      <td class="sdw" colspan="5"></td>
+      <td class="sdn sdd">30</td>
+      <td class="sdw" colspan="5"></td>
+      <td class="sdn sdd">60</td>
+      <td class="sdw"></td>
+      <td class="sdn sdd">75</td>
+      <td class="sdw" colspan="5"></td>
+      <td class="sdn sds">+∞</td>
+    </tr>
+    <tr>
+      <td class="sdl">L1</td>
+      <td class="sdn sds">−∞</td>
+      <td class="sdw"></td><td class="sdn sdd">10</td>
+      <td class="sdw"></td><td class="sdn sdd">20</td>
+      <td class="sdw"></td><td class="sdn sdd">30</td>
+      <td class="sdw"></td><td class="sdn sdd">42</td>
+      <td class="sdw"></td><td class="sdn sdd">55</td>
+      <td class="sdw"></td><td class="sdn sdd">60</td>
+      <td class="sdw"></td><td class="sdn sdd">75</td>
+      <td class="sdw"></td><td class="sdn sdd">88</td>
+      <td class="sdw"></td><td class="sdn sdd">95</td>
+      <td class="sdw"></td>
+      <td class="sdn sds">+∞</td>
+    </tr>
+  </tbody>
+</table>
+<p>L1 contém <em>todos</em> os nós em ordem crescente. Cada nível superior é uma sub-amostra probabilística do anterior, criando os "saltos" que dão nome à estrutura.</p>
+</div>
+
+<div class="info-cols">
+<div class="info-section">
+<h3>Promoção de nível</h3>
+<p>Ao inserir, o nível do nó é sorteado por lançamento de moeda:</p>
+<ul>
+  <li><code>rand() &lt; p</code> → sobe um nível, lança de novo</li>
+  <li>Para quando falha ou atinge <code>MAX_NIVEL</code></li>
+</ul>
+<p>Com p=0.5: L2 tem ≈n/2 nós, L3 tem ≈n/4, etc.</p>
+</div>
+
+<div class="info-section">
+<h3>Complexidade</h3>
+<table class="info-table">
+  <tr><th>Operação</th><th>Médio</th><th>Pior</th></tr>
+  <tr><td>Busca</td><td>O(log n)</td><td>O(n)</td></tr>
+  <tr><td>Inserção</td><td>O(log n)</td><td>O(n)</td></tr>
+  <tr><td>Remoção</td><td>O(log n)</td><td>O(n)</td></tr>
+  <tr><td>Espaço</td><td>O(n)</td><td>O(n log n)</td></tr>
+</table>
+<p class="info-note">O pior caso ocorre apenas se todos os sorteios derem nível 0 — improvável com n grande.</p>
+</div>
+</div>
+
+<div class="info-section">
+<h3>Vantagens em relação a árvores balanceadas</h3>
+<ul>
+  <li><span class="info-check">✓</span>Implementação significativamente mais simples</li>
+  <li><span class="info-check">✓</span>Fácil de paralelizar (variantes lock-free existem)</li>
+  <li><span class="info-check">✓</span>Range queries naturais: basta percorrer L1</li>
+  <li><span class="info-check">✓</span>Performance prática equiparável a AVL e Red-Black</li>
+  <li><span class="info-check">✓</span>Inserções e remoções não exigem re-balanceamento</li>
+</ul>
+</div>
+
+<div class="info-section">
+<h3>Parâmetros desta simulação</h3>
+<ul>
+  <li><code>MAX_NIVEL</code>: limite de níveis (1–8). Recomendado ≈ log₂(n).</li>
+  <li><code>Probabilidade</code>: chance de promoção por nível. 0.5 é o padrão clássico.</li>
+  <li><code>Nível atual</code>: o maior nível ocupado por algum nó na lista.</li>
+</ul>
+</div>
+`;
+
+/* ═══════════════════════════════════════════════════════════════
+   PAINEL DE CÓDIGO — TAB SWITCHING, COPY, EXPAND, RESIZE
+   ═══════════════════════════════════════════════════════════════ */
+
+let activeTabName = 'struct';
+
+function activateTab(tabName) {
+  activeTabName = tabName;
+  document.querySelectorAll('.tab[data-tab]').forEach(t => t.classList.remove('active'));
+  document.querySelector(`.tab[data-tab="${tabName}"]`).classList.add('active');
+
+  const codeEl = document.getElementById('codeDisplay');
+  const infoEl = document.getElementById('infoDisplay');
+  const copyBtn = document.getElementById('copyBtn');
+  const expandBtn = document.getElementById('expandBtn');
+
+  if (tabName === 'info') {
+    codeEl.style.display = 'none';
+    infoEl.style.display = '';
+    infoEl.innerHTML = INFO_HTML;
+    copyBtn.style.opacity = '.3';
+    copyBtn.style.pointerEvents = 'none';
+    copyBtn.title = 'Não aplicável na aba de informações';
+  } else {
+    codeEl.style.display = '';
+    infoEl.style.display = 'none';
+    codeEl.innerHTML = CODE_HTML[tabName] || '';
+    copyBtn.style.opacity = '';
+    copyBtn.style.pointerEvents = '';
+    copyBtn.title = '';
+  }
+}
+
+// Inicializa com a tab ativa
+activateTab('struct');
+
+// Clique nas tabs (sobrescreve o switchTab interno dos passos também)
+document.querySelectorAll('.tab[data-tab]').forEach(tab => {
+  tab.addEventListener('click', () => activateTab(tab.dataset.tab));
+});
+
+// switchTab usado pelo controlador de passos — preserva lógica de info
+function switchTab(tabName) {
+  if (tabName === activeTabName) return;
+  activateTab(tabName);
+}
+
+// ── Copiar código ─────────────────────────────────────────────
+document.getElementById('copyBtn').addEventListener('click', () => {
+  const text = document.getElementById('codeDisplay').innerText;
+  if (!text.trim()) return;
+  navigator.clipboard.writeText(text).then(() => {
+    const btn = document.getElementById('copyBtn');
+    btn.textContent = '✓ copiado';
+    setTimeout(() => { btn.textContent = '⎘ copiar'; }, 1500);
+  }).catch(() => {});
+});
+
+// ── Expandir (abre modal) ──────────────────────────────────────
+document.getElementById('expandBtn').addEventListener('click', () => {
+  const modal = document.getElementById('codeModal');
+  const modalPre = document.getElementById('codeModalDisplay');
+  const modalInfo = document.getElementById('infoModal');
+  const modalTitle = document.getElementById('modalTitle');
+
+  if (activeTabName === 'info') {
+    modalPre.style.display = 'none';
+    modalInfo.style.display = '';
+    modalInfo.innerHTML = INFO_HTML;
+    modalTitle.textContent = 'Lista com Saltos — Informações';
+    document.getElementById('modalCopyBtn').style.display = 'none';
+  } else {
+    modalPre.style.display = '';
+    modalInfo.style.display = 'none';
+    modalPre.innerHTML = document.getElementById('codeDisplay').innerHTML;
+    modalTitle.textContent = `Código C — ${activeTabName}`;
+    document.getElementById('modalCopyBtn').style.display = '';
+  }
+
+  modal.style.display = 'flex';
+  document.body.style.overflow = 'hidden';
+});
+
+document.getElementById('closeModal').addEventListener('click', closeModal);
+document.getElementById('codeModal').addEventListener('click', e => {
+  if (e.target === document.getElementById('codeModal')) closeModal();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeModal(); });
+
+function closeModal() {
+  document.getElementById('codeModal').style.display = 'none';
+  document.body.style.overflow = '';
+}
+
+document.getElementById('modalCopyBtn').addEventListener('click', () => {
+  const text = document.getElementById('codeModalDisplay').innerText;
+  if (!text.trim()) return;
+  navigator.clipboard.writeText(text).then(() => {
+    const btn = document.getElementById('modalCopyBtn');
+    btn.textContent = '✓ copiado';
+    setTimeout(() => { btn.textContent = '⎘ copiar código'; }, 1500);
+  }).catch(() => {});
+});
+
+// Move o modal para o final do <body> (fora do fluxo do grid),
+// garantindo que z-index: 9999 nunca seja bloqueado por stacking contexts de grid items
+document.body.appendChild(document.getElementById('codeModal'));
+
+// ── Resize handle (arrasta para cima = painel cresce) ─────────
+(function () {
+  const handle  = document.getElementById('resizeHandle');
+  const root    = document.documentElement;
+  let dragging  = false;
+  let startY    = 0;
+  let startH    = 0;
+
+  handle.addEventListener('mousedown', e => {
+    dragging = true;
+    startY   = e.clientY;
+    startH   = parseFloat(getComputedStyle(root).getPropertyValue('--codepanel-h')) || 240;
+    handle.classList.add('dragging');
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor     = 'ns-resize';
+    e.preventDefault();
+  });
+
+  document.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    const delta = startY - e.clientY;                     // arraste pra cima → positivo
+    const minH  = 90;
+    const maxH  = window.innerHeight - 160;               // deixa espaço para o canvas
+    const newH  = Math.max(minH, Math.min(maxH, startH + delta));
+    root.style.setProperty('--codepanel-h', newH + 'px');
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (!dragging) return;
+    dragging = false;
+    handle.classList.remove('dragging');
+    document.body.style.userSelect = '';
+    document.body.style.cursor     = '';
+  });
+}());
+</script>
+</body>
+</html>
